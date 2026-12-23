@@ -1751,6 +1751,57 @@ describe.only('ModuleInstance', () => {
 		})
 	})
 
+	describe('subscribeToDevice', () => {
+		beforeEach(() => {
+			jest.useFakeTimers()
+			instance.config = { host: '127.0.0.1', pollFrequency: 1000 }
+			instance.device = {}
+			instance.pollFailed = false
+			instance.log = jest.fn()
+			instance.updateStatus = jest.fn()
+		})
+
+		afterEach(() => {
+			clearTimeout(instance.poll)
+			jest.useRealTimers()
+		})
+
+		test('should keep the device and recover after failed polls', async () => {
+			const device = instance.device
+			instance.getStates = jest
+				.fn()
+				.mockRejectedValueOnce(new Error('timeout'))
+				.mockRejectedValueOnce(new Error('timeout'))
+				.mockResolvedValue()
+
+			await instance.subscribeToDevice()
+			expect(instance.device).toBe(device)
+			expect(instance.updateStatus).toHaveBeenLastCalledWith(InstanceStatus.ConnectionFailure, 'timeout')
+
+			await jest.advanceTimersByTimeAsync(1000)
+			expect(instance.getStates).toHaveBeenCalledTimes(2)
+			expect(instance.log).toHaveBeenCalledTimes(1)
+
+			await jest.advanceTimersByTimeAsync(1000)
+			expect(instance.getStates).toHaveBeenCalledTimes(3)
+			expect(instance.updateStatus).toHaveBeenLastCalledWith('ok')
+		})
+
+		test.each([
+			['succeeds', () => Promise.resolve()],
+			['fails', () => Promise.reject(new Error('timeout'))],
+		])('should stop polling when destroyed during a poll that %s', async (_, result) => {
+			instance.getStates = jest.fn(result)
+
+			const poll = instance.subscribeToDevice()
+			await instance.destroy()
+			await poll
+
+			expect(jest.getTimerCount()).toBe(0)
+			expect(instance.updateStatus).not.toHaveBeenCalled()
+		})
+	})
+
 	describe('destroy', () => {
 		test('should unsubscribe from device and reset properties', () => {
 			// Mock the necessary methods and properties

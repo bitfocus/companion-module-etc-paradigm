@@ -43,6 +43,7 @@ class ModuleInstance extends InstanceBase {
 
 			this.deviceInfo = await this.device.getAllInfo()
 			this.updateStatus('ok')
+			this.pollFailed = false
 
 			// Start polling
 			this.subscribeToDevice()
@@ -62,16 +63,27 @@ class ModuleInstance extends InstanceBase {
 	}
 
 	async subscribeToDevice() {
+		const device = this.device
 		try {
 			await this.getStates()
+			// The connection was removed or reconfigured during the request
+			if (this.device !== device) return
 
-			this.poll = setTimeout(() => this.subscribeToDevice(), this.config.pollFrequency);
+			if (this.pollFailed) {
+				this.pollFailed = false
+				this.updateStatus('ok')
+			}
 		} catch (error) {
-			console.error('Subscription error:', error)
-			this.log('error', 'Subscription error: ' + error.stack)
-			this.updateStatus('error', error.message)
-			this.destroy()
+			if (this.device !== device) return
+
+			if (!this.pollFailed) {
+				this.pollFailed = true
+				this.log('error', 'Polling error: ' + error.message)
+				this.updateStatus(InstanceStatus.ConnectionFailure, error.message)
+			}
 		}
+
+		this.poll = setTimeout(() => this.subscribeToDevice(), this.config.pollFrequency)
 	}
 
 	unsubscribeToDevice() {
@@ -81,7 +93,6 @@ class ModuleInstance extends InstanceBase {
 	// When module gets deleted
 	async destroy() {
 		this.unsubscribeToDevice()
-		this.device.destroy()
 		this.device = undefined
 		this.deviceInfo = {}
 

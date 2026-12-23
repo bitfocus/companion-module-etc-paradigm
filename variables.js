@@ -55,7 +55,7 @@ module.exports = async function (self) {
 		variables.push(buildVariables([], 'Override', ' state', '_state', 1024 ))
 	}
 	
-	self.setVariableDefinitions(variables)
+	self.setVariableDefinitions(variables.flat())
 
 	if (!isDeviceLoaded) {
 		// Set the default values

@@ -31,10 +31,6 @@ class Paradigm {
 		}
 	}
 
-	destroy() {
-		//not implemented
-	}
-
 	async getInfo(info) {
 		const url = `${this.url}/get/${info}`
 		return this.sendRequest(url)
