@@ -23,6 +23,9 @@ describe.only('ModuleInstance', () => {
 	const ModuleInstance = require('../main')
 	const module = runEntrypoint.mock.calls[0][0]
 
+	// Failing to connect starts a timer for the next attempt
+	afterEach(() => clearTimeout(instance?.poll))
+
 	const controlStatus = {
 		presets: {
 			40: 'Deactivated',
@@ -1659,6 +1662,7 @@ describe.only('ModuleInstance', () => {
 
 			// Invoke the method
 			await instance.init(config)
+			await instance.connecting
 
 			// Assertions
 			expect(instance.config).toEqual(config)
@@ -1719,7 +1723,7 @@ describe.only('ModuleInstance', () => {
 			await instance.initDevice()
 
 			// Assertions
-			expect(instance.updateStatus).toHaveBeenCalledWith('error', mockError.message)
+			expect(instance.updateStatus).toHaveBeenCalledWith(InstanceStatus.ConnectionFailure, mockError.message)
 			expect(instance.log).toHaveBeenCalledWith('error', 'Network error: ' + mockError.message)
 			expect(instance.device).toBeUndefined()
 			expect(instance.deviceInfo).toEqual({})
@@ -1823,6 +1827,7 @@ describe.only('ModuleInstance', () => {
 			// Mock the necessary methods
 			instance.unsubscribeToDevice = jest.fn()
 			instance.initDevice = jest.fn()
+			instance.updateDefinitions = jest.fn()
             instance.config = { host: '10.101.101.101' }
 
 			// Mock the config
@@ -1835,6 +1840,7 @@ describe.only('ModuleInstance', () => {
 			expect(instance.config).toEqual(config)
 			expect(instance.unsubscribeToDevice).toHaveBeenCalled()
 			expect(instance.initDevice).toHaveBeenCalled()
+			expect(instance.updateDefinitions).toHaveBeenCalled()
 		})
 	})
 
@@ -1845,7 +1851,7 @@ describe.only('ModuleInstance', () => {
 
 			// Assertions
 			expect(Array.isArray(configFields)).toBe(true)
-			expect(configFields.length).toBe(2)
+			expect(configFields.map((each) => each.id)).toEqual(['host', 'pollFrequency', 'outputGroups'])
 			expect(configFields[0]).toEqual({
 				type: 'textinput',
 				id: 'host',

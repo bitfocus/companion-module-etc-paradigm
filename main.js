@@ -4,6 +4,12 @@ const UpdateActions = require('./actions')
 const UpdateFeedbacks = require('./feedbacks')
 const UpdateVariableDefinitions = require('./variables')
 const Paradigm = require('./paradigm')
+const ParadigmWeb = require('./paradigm-web')
+const ParadigmOutput = require('./paradigm-output')
+
+const RECONNECT_INTERVAL = 10000
+// Reading a universe takes the processor about half a second
+const MIN_OUTPUT_INTERVAL = 2000
 
 class ModuleInstance extends InstanceBase {
 	constructor(internal) {
@@ -26,7 +32,24 @@ class ModuleInstance extends InstanceBase {
 		this.updateStatus(InstanceStatus.Ok)
 
 
-		await this.initDevice()
+		this.connect()
+	}
+
+	/**
+	 * Connecting can take several seconds. Companion waits for init and configUpdated, and settings
+	 * that are saved during init are lost, so neither of them waits for this.
+	 */
+	connect() {
+		const connecting = (async () => {
+			await this.initDevice()
+			// The settings were changed again in the meantime
+			if (this.connecting === connecting) await this.updateDefinitions()
+		})()
+		this.connecting = connecting
+		connecting.catch((error) => this.log('error', 'Connecting failed: ' + error.message))
+	}
+
+	async updateDefinitions() {
 		await this.updateVariableDefinitions() // export variable definitions
 
 		this.updateActions() // export actions
@@ -37,27 +60,53 @@ class ModuleInstance extends InstanceBase {
 		if (this.config.host === undefined) {
 			return
 		}
+		let device
 		try {
 			this.updateStatus('connecting', 'Connecting')
-			this.device = new Paradigm(this.config.host)
+			device = this.device = new Paradigm(this.config.host)
 
-			this.deviceInfo = await this.device.getAllInfo()
+			try {
+				await device.checkFirmware()
+			} catch (error) {
+				if (error.code !== 'WEB_INTERFACE') throw error
+				if (this.device !== device) return
+				this.log('debug', 'Firmware 4 or later detected, using the web interface')
+				device = this.device = new ParadigmWeb(this.config.host)
+			}
+
+			const deviceInfo = await device.getAllInfo()
+			// The connection was removed or reconfigured in the meantime
+			if (this.device !== device) return
+
+			this.deviceInfo = deviceInfo
 			this.updateStatus('ok')
 			this.pollFailed = false
+			this.lastError = undefined
 
 			// Start polling
 			this.subscribeToDevice()
+			this.subscribeToOutputs()
 		} catch (error) {
-			if (error.message === 'This operation was aborted') {
+			if (device && this.device !== device) return
+
+			if (error.message === 'This operation was aborted' || error.name === 'TimeoutError') {
 				this.updateStatus(InstanceStatus.Disconnected)
 			} else {
-				this.updateStatus('error', error.message)
-				this.log('error', 'Network error: ' + error.message)
+				this.updateStatus(InstanceStatus.ConnectionFailure, error.message)
+				// Do not repeat the same message on every attempt
+				if (this.lastError !== error.message) this.log('error', 'Network error: ' + error.message)
+				this.lastError = error.message
 			}
 			
 			this.device = undefined
 			this.deviceInfo = {}
 			this.unsubscribeToDevice()
+
+			// Keep trying, for when Companion starts before the processor or the network does
+			this.poll = setTimeout(async () => {
+				await this.initDevice()
+				if (this.device) await this.updateDefinitions()
+			}, RECONNECT_INTERVAL)
 			return
 		}
 	}
@@ -86,13 +135,58 @@ class ModuleInstance extends InstanceBase {
 		this.poll = setTimeout(() => this.subscribeToDevice(), this.config.pollFrequency)
 	}
 
+	/** Output levels are polled apart from the rest, because they take much longer to read. */
+	async subscribeToOutputs() {
+		clearTimeout(this.outputPoll)
+		this.outputs = undefined
+		const groups = this.getOutputGroups()
+		if (!groups.length || !(this.device instanceof ParadigmWeb)) return
+
+		const outputs = (this.outputs = new ParadigmOutput(this.config.host, groups))
+		let lastError
+		const poll = async () => {
+			let levels = {}
+			let interval = Math.max(this.config.pollFrequency, MIN_OUTPUT_INTERVAL)
+			try {
+				levels = await outputs.getLevels()
+				lastError = undefined
+			} catch (error) {
+				if (this.outputs === outputs && lastError !== error.message) {
+					this.log('error', 'Output levels: ' + error.message)
+				}
+				lastError = error.message
+				interval = RECONNECT_INTERVAL
+			}
+			// The connection was removed or reconfigured during the request
+			if (this.outputs !== outputs) return
+
+			// Show that a level is unknown, rather than the last one
+			this.setVariableValues(Object.fromEntries(groups.map(({ id }) => [`output_${id}_level`, levels[id] ?? '?'])))
+			this.checkFeedbacks()
+			this.outputPoll = setTimeout(poll, interval)
+		}
+		await poll()
+	}
+
+	getOutputGroups() {
+		try {
+			return ParadigmOutput.parseGroups(this.config?.outputGroups)
+		} catch (error) {
+			this.log('error', 'Output Groups setting: ' + error.message)
+			return []
+		}
+	}
+
 	unsubscribeToDevice() {
 		clearTimeout(this.poll)
+		clearTimeout(this.outputPoll)
+		this.outputs = undefined
 	}
 
 	// When module gets deleted
 	async destroy() {
 		this.unsubscribeToDevice()
+		this.connecting = undefined
 		this.device = undefined
 		this.deviceInfo = {}
 
@@ -103,7 +197,8 @@ class ModuleInstance extends InstanceBase {
 		this.config = config
 
 		this.unsubscribeToDevice()
-		await this.initDevice()
+		// The lists of presets, macros etc. come from the processor, so they are updated as well
+		this.connect()
 	}
 
 	// Return config fields for web config
@@ -123,6 +218,14 @@ class ModuleInstance extends InstanceBase {
 				default: 5000,
 				min: 200,
 				max: 10000
+			},
+			{
+				id: 'outputGroups',
+				type: 'textinput',
+				label: 'Output Groups (firmware 4 and later)',
+				tooltip: 'Shows if the Paradigm is sending levels to these addresses. Name: universe/addresses, separated by ;',
+				default: '',
+				width: 12
 			}
 		]
 	}
@@ -132,9 +235,9 @@ class ModuleInstance extends InstanceBase {
 
 		let variableValues = {}
 		this.device.features.filter(each => each !== 'channels' && each !== 'system' && each !== 'spaces').forEach(each => {
-			variableValues = this.buildVariablesValuesFromControlStatus(result[each], variableValues, each, 'state', '_state')
+			variableValues = this.buildVariablesValuesFromControlStatus(result[each], variableValues, each.slice(0, -1), 'state', '_state')
 		})
-		variableValues = this.buildVariablesValuesFromControlStatus(result.channels, variableValues, 'channels', 'level', '_level')
+		variableValues = this.buildVariablesValuesFromControlStatus(result.channels, variableValues, 'channel', 'level', '_level')
 		this.setVariableValues(variableValues)
 		this.checkFeedbacks()
 	}
@@ -240,7 +343,7 @@ class ModuleInstance extends InstanceBase {
 	}
 
 	updateVariableDefinitions() {
-		UpdateVariableDefinitions(this)
+		return UpdateVariableDefinitions(this)
 	}
 }
 

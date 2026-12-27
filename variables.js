@@ -55,6 +55,10 @@ module.exports = async function (self) {
 		variables.push(buildVariables([], 'Override', ' state', '_state', 1024 ))
 	}
 	
+	for (const group of self.getOutputGroups?.() ?? []) {
+		variables.push({ name: `Output ${group.name} level`, variableId: `output_${group.id}_level` })
+	}
+
 	self.setVariableDefinitions(variables.flat())
 
 	if (!isDeviceLoaded) {
@@ -108,7 +112,7 @@ function buildVariables(info, feature, text = ' name', ending = '_label', specif
 			total = info.length
 			for (let index = 0; index < total; index++) {
 				variables.push({
-					name: `${feature.charAt(0).toUpperCase()}${feature.slice(1)} ${info[index].id + 1}${text}`,
+					name: `${feature.charAt(0).toUpperCase()}${feature.slice(1)} ${typeof info[index].id === 'string' ? info[index].name : info[index].id + 1}${text}`,
 					variableId: `${feature}_${info[index].id}${ending}`
 				})
 			}
