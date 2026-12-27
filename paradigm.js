@@ -21,19 +21,25 @@ class Paradigm {
 			const response = await fetch(url, options)
 			if (response.status === 200) {
 				const result = await response.text()
+				if (/^\s*</.test(result)) throw new WebInterfaceError()
 				const filtered = this.fixInvalidJSON(result)
 				return JSON.parse(filtered)
 			} else {
 				throw new Error(`Error trying to send request: ${url}`)
 			}
-		} catch (error) {
-			throw error
+		} finally {
+			clearTimeout(timeoutId)
 		}
 	}
 
 	async getInfo(info) {
 		const url = `${this.url}/get/${info}`
 		return this.sendRequest(url)
+	}
+
+	/** Rejects with WebInterfaceError when the processor has firmware 4 or later. */
+	async checkFirmware() {
+		await this.getInfo('system')
 	}
 
 	async getAllInfo() {
@@ -163,6 +169,14 @@ class Paradigm {
 			return false
 		}
 		return this.runAction('sequences', action, id)
+	}
+}
+
+/** The processor answered with a web page: firmware 4 and later no longer have the JSON endpoints. */
+class WebInterfaceError extends Error {
+	constructor() {
+		super('The processor answered with a web page instead of data')
+		this.code = 'WEB_INTERFACE'
 	}
 }
 

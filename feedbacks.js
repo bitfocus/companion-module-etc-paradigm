@@ -2,6 +2,7 @@ const { combineRgb } = require('@companion-module/base')
 
 module.exports = async function(self) {
 	self.setupChoices()
+	self.CHOICES_OUTPUTS = (self.getOutputGroups?.() ?? []).map(({ id, name }) => ({ id, label: name }))
 
 	self.setFeedbackDefinitions({
 		overRideState: {
@@ -17,7 +18,7 @@ module.exports = async function(self) {
 					type: 'dropdown',
 					label: 'Overrides',
 					id: 'overrideID',
-					default: '1',
+					default: self.CHOICES_OVERRIDES[0]?.id ?? '1',
 					choices: self.CHOICES_OVERRIDES,
 					minChoicesForSearch: 0
 				},
@@ -56,7 +57,7 @@ module.exports = async function(self) {
 					type: 'dropdown',
 					label: 'Presets',
 					id: 'presetID',
-					default: '1',
+					default: self.CHOICES_PRESETS[0]?.id ?? '1',
 					choices: self.CHOICES_PRESETS,
 					minChoicesForSearch: 0
 				},
@@ -96,7 +97,7 @@ module.exports = async function(self) {
 					type: 'dropdown',
 					label: 'Wall',
 					id: 'wallID',
-					default: '1',
+					default: self.CHOICES_WALLS[0]?.id ?? '1',
 					tooltip: 'Which wall would you like to toggle?',
 					choices: self.CHOICES_WALLS
 				},
@@ -135,7 +136,7 @@ module.exports = async function(self) {
 					type: 'dropdown',
 					label: 'Macro',
 					id: 'macroID',
-					default: '1',
+					default: self.CHOICES_MACROS[0]?.id ?? '1',
 					choices: self.CHOICES_MACROS
 				},
 				{
@@ -175,7 +176,7 @@ module.exports = async function(self) {
 					type: 'dropdown',
 					label: 'Channels',
 					id: 'channelID',
-					default: '1',
+					default: self.CHOICES_CHANNELS[0]?.id ?? '1',
 					choices: self.CHOICES_CHANNELS
 				},
 				{
@@ -217,6 +218,37 @@ module.exports = async function(self) {
 					self.log('error', 'Feedback error: ' + error.message)
 					return false
 				}
+			}
+		},
+		outputState: {
+			name: 'Output Group State',
+			type: 'boolean',
+			description: 'If the Paradigm is sending a level to any address of an Output Group. Groups are made in the settings of the connection.',
+			defaultStyle: {
+				bgcolor: combineRgb(255, 0, 0),
+				color: combineRgb(0, 0, 0)
+			},
+			options: [
+				{
+					type: 'dropdown',
+					label: 'Output Group',
+					id: 'outputID',
+					default: self.CHOICES_OUTPUTS?.[0]?.id ?? '',
+					choices: self.CHOICES_OUTPUTS ?? [],
+					minChoicesForSearch: 0
+				},
+				{
+					type: 'number',
+					label: 'From this level (1 to 100)',
+					id: 'minLevel',
+					default: 1,
+					min: 1,
+					max: 100
+				}
+			],
+			callback: (feedback) => {
+				// The level is "?" while it is unknown
+				return Number(self.getVariableValue(`output_${feedback.options.outputID}_level`)) >= feedback.options.minLevel
 			}
 		},
 	})

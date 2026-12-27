@@ -10,7 +10,7 @@ module.exports = function (self) {
 						type: 'dropdown',
 						label: 'Presets',
 						id: 'presetID',
-						default: '1',
+						default: self.CHOICES_PRESETS[0]?.id ?? '1',
 						choices: self.CHOICES_PRESETS,
 						minChoicesForSearch: 0
 					},
@@ -43,7 +43,7 @@ module.exports = function (self) {
 						type: 'dropdown',
 						label: 'Presets',
 						id: 'presetID',
-						default: '1',
+						default: self.CHOICES_PRESETS[0]?.id ?? '1',
 						choices: self.CHOICES_PRESETS,
 						minChoicesForSearch: 0
 					}
@@ -64,7 +64,7 @@ module.exports = function (self) {
 						type: 'dropdown',
 						label: 'Overrides',
 						id: 'overrideID',
-						default: '1',
+						default: self.CHOICES_OVERRIDES[0]?.id ?? '1',
 						choices: self.CHOICES_OVERRIDES,
 						minChoicesForSearch: 0
 					},
@@ -96,7 +96,7 @@ module.exports = function (self) {
 						type: 'dropdown',
 						label: 'Macro',
 						id: 'macroID',
-						default: '1',
+						default: self.CHOICES_MACROS[0]?.id ?? '1',
 						choices: self.CHOICES_MACROS
 					},
 					{
@@ -120,6 +120,7 @@ module.exports = function (self) {
 						const returnVariable = {}
 						returnVariable[variableID] = result.state
 						self.setVariableValues(returnVariable)
+						self.checkFeedbacks()
 					} catch (error) {
 						self.log('error', error.message)
 					}
@@ -132,7 +133,7 @@ module.exports = function (self) {
 						type: 'dropdown',
 						label: 'Wall',
 						id: 'wallID',
-						default: '1',
+						default: self.CHOICES_WALLS[0]?.id ?? '1',
 						tooltip: 'Which wall would you like to toggle?',
 						choices: self.CHOICES_WALLS
 					},
@@ -170,7 +171,7 @@ module.exports = function (self) {
 						type: 'dropdown',
 						label: 'Sequences',
 						id: 'sequenceID',
-						default: '1',
+						default: self.CHOICES_SEQUENCES[0]?.id ?? '1',
 						choices: self.CHOICES_SEQUENCES
 					},
 					{
@@ -203,7 +204,7 @@ module.exports = function (self) {
 						type: 'dropdown',
 						label: 'Channels',
 						id: 'channelID',
-						default: '1',
+						default: self.CHOICES_CHANNELS[0]?.id ?? '1',
 						choices: self.CHOICES_CHANNELS
 					},
 					{
@@ -231,7 +232,7 @@ module.exports = function (self) {
 						type: 'dropdown',
 						label: 'Channels',
 						id: 'channelID',
-						default: '1',
+						default: self.CHOICES_CHANNELS[0]?.id ?? '1',
 						choices: self.CHOICES_CHANNELS
 					},
 					{
